@@ -1,4 +1,5 @@
-﻿using Dalamud.Plugin;
+﻿// Modified by VierAI (2026): support information names the fork and the sticky outfit settings. See MODIFICATIONS.md.
+using Dalamud.Plugin;
 using Glamourer.Api;
 using Glamourer.Automation;
 using Glamourer.Config;
@@ -64,6 +65,7 @@ public class Glamourer : IDalamudPlugin
         var pi     = _services.GetService<IDalamudPluginInterface>();
         var config = _services.GetService<Configuration>();
         sb.AppendLine("**Settings**");
+        sb.Append("> **`Build:                `** Glamourer (VierAI-fied), an unofficial fork: https://github.com/VierAI/Glamourer\n");
         sb.Append($"> **`Plugin Version:       `** {Version}\n");
         sb.Append($"> **`Commit Hash:          `** {CommitHash}\n");
         sb.Append($"> **`Load Reason:          `** {pi.Reason} at {pi.LoadTimeUTC:g} ({pi.LoadTimeDelta:g})\n");
@@ -73,6 +75,8 @@ public class Glamourer : IDalamudPlugin
         sb.Append($"> **`Keep Manual Changes:  `** {config.RespectManualOnAutomationUpdate}\n");
         sb.Append($"> **`Auto-Reload Gear:     `** {config.AutoRedrawEquipOnChanges}\n");
         sb.Append($"> **`Revert on Zone Change:`** {config.RevertManualChangesOnZoneChange}\n");
+        sb.Append($"> **`Keep Sticky Outfit:   `** {config.EnableStickyOutfit}\n");
+        sb.Append($"> **`Sticky Diagnostics:   `** {config.StickyDiagnostics}\n");
         sb.Append($"> **`Festival Easter Eggs: `** {config.FestivalMode} ({config.LastFestivalPopup:d})\n");
         sb.Append($"> **`Apply Entire Weapon:  `** {config.ChangeEntireItem}\n");
         sb.Append($"> **`Apply Associated Mods:`** {config.AlwaysApplyAssociatedMods}\n");

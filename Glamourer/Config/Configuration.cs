@@ -1,4 +1,5 @@
-﻿using Dalamud.Configuration;
+﻿// Modified by VierAI (2026): EnableStickyOutfit and StickyDiagnostics settings. See MODIFICATIONS.md.
+using Dalamud.Configuration;
 using Dalamud.Game.ClientState.Keys;
 using Dalamud.Interface.ImGuiNotification;
 using Glamourer.Designs;
@@ -43,6 +44,8 @@ public sealed partial class Configuration : IPluginConfiguration, ISavable, ISer
     public bool            ShowAllAutomatedApplicationRules { get; set; } = true;
     public bool            ShowUnlockedItemWarnings         { get; set; } = true;
     public bool            RevertManualChangesOnZoneChange  { get; set; } = false;
+    public bool            EnableStickyOutfit               { get; set; } = true;
+    public bool            StickyDiagnostics                { get; set; } = false;
     public bool            ShowQuickBarInTabs               { get; set; } = true;
     public bool            OpenWindowAtStart                { get; set; } = false;
     public bool            ShowWindowWhenUiHidden           { get; set; } = false;

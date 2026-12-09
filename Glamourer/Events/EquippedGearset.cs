@@ -1,3 +1,4 @@
+// Modified by VierAI (2026): sticky outfit subscriber priority. See MODIFICATIONS.md.
 using Luna;
 using Penumbra.String;
 
@@ -11,6 +12,9 @@ public sealed class EquippedGearset(LunaLogger log)
     {
         /// <seealso cref="Automation.AutoDesignApplier.OnEquippedGearset"/>
         AutoDesignApplier = 0,
+
+        /// <seealso cref="State.StickyOutfitService"/>
+        StickyOutfit = -100,
     }
 
     /// <summary> Arguments for the EquippedGearset event. </summary>

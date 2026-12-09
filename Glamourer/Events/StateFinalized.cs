@@ -1,3 +1,4 @@
+// Modified by VierAI (2026): sticky outfit subscriber priority. See MODIFICATIONS.md.
 using Glamourer.Api;
 using Glamourer.Api.Enums;
 using Luna;
@@ -13,6 +14,9 @@ public sealed class StateFinalized(LunaLogger log)
     {
         /// <seealso cref="StateApi.OnStateFinalized"/>
         StateApi = int.MinValue,
+
+        /// <seealso cref="State.StickyOutfitService"/>
+        StickyOutfit = -100,
     }
 
     /// <summary> Arguments for the StateFinalized event. </summary>

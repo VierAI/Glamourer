@@ -1,4 +1,5 @@
-﻿using Dalamud.Game.ClientState.Keys;
+﻿// Modified by VierAI (2026): Keep Sticky Outfit and diagnostics checkboxes. See MODIFICATIONS.md.
+using Dalamud.Game.ClientState.Keys;
 using Dalamud.Interface;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -140,6 +141,12 @@ public sealed class SettingsTab(
             "Restores the old behaviour of reverting your character to its game or automation base whenever you change the zone."u8,
             config.RevertManualChangesOnZoneChange, v => config.RevertManualChangesOnZoneChange = v);
         PaletteImportButton();
+        Checkbox("Keep Sticky Outfit"u8,
+            "Remember your last manual changes and applied designs for your own character (saved to disk, kept across crashes and relogs) and re-apply them on zone changes, redraws and login.\nAutomation only overrides them when its state really changed (different automation set, job or gear set).\nIn-game gear changes on slots you set yourself are held until you edit them, revert, or automation actually changes.\nIn-game toggles (visor, headgear, weapon and Viera ear visibility) still take effect, as they do without this setting.\nReverting to game or automation state clears the sticky outfit. Does nothing while 'Revert Manual Changes on Zone Change' is enabled."u8,
+            config.EnableStickyOutfit, v => config.EnableStickyOutfit = v);
+        Checkbox("Sticky Outfit Diagnostics"u8,
+            "Write detailed [StickyDiag] lines about bust size, dye and customize changes around loading screens to the Dalamud log. Only useful when reporting a problem with the sticky outfit; leave off otherwise. Corrections made by the sticky outfit's post-load watch are always logged as a single line."u8,
+            config.StickyDiagnostics, v => config.StickyDiagnostics = v);
         DrawPenumbraIntegrationSettings2();
         Checkbox("Prevent Random Design Repeats"u8,
             "When using random designs, prevent the same design from being chosen twice in a row."u8,

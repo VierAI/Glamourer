@@ -1,3 +1,4 @@
+// Modified by VierAI (2026): sticky outfit subscriber priority. See MODIFICATIONS.md.
 using Glamourer.Api.Enums;
 using Glamourer.Designs.History;
 using Glamourer.State;
@@ -17,6 +18,9 @@ public sealed class StateChanged(LunaLogger log)
 
         /// <seealso cref="global::Glamourer.Interop.Penumbra.PenumbraAutoRedraw.OnStateChanged" />
         PenumbraAutoRedraw = 0,
+
+        /// <seealso cref="State.StickyOutfitService"/>
+        StickyOutfit = -100,
 
         /// <seealso cref="EditorHistory.OnStateChanged" />
         EditorHistory = -1000,

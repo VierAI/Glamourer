@@ -1,10 +1,12 @@
-﻿using Glamourer.Designs;
+﻿// Modified by VierAI (2026): non-redraw customize and stain writes for one actor. See MODIFICATIONS.md.
+using Glamourer.Designs;
 using Glamourer.GameData;
 using Glamourer.Interop;
 using Glamourer.Interop.Material;
 using Glamourer.Interop.Penumbra;
 using Glamourer.Interop.Structs;
 using Glamourer.Services;
+using ImSharp;
 using Luna;
 using Penumbra.Api.Enums;
 using Penumbra.GameData.Enums;
@@ -74,6 +76,45 @@ public class StateApplier(
                 penumbra.GameState.Redraw(actor.Index, RedrawType.Redraw);
             }
         }
+    }
+
+    /// <summary>
+    /// Write only the given customize values of one model, through the non-redraw customize update. Never redraws, never touches state.
+    /// Returns false if the model is not human or any redraw-class difference exists (nothing is written then).
+    /// </summary>
+    public unsafe bool WriteCustomizeOnly(Actor actor, in CustomizeArray desired, CustomizeFlag only)
+    {
+        var mdl = actor.Model;
+        if (!mdl.IsHuman)
+            return false;
+
+        var current = mdl.GetCustomize();
+        if (CustomizeArray.Compare(current, desired).RequiresRedraw())
+            return false;
+
+        var target = current;
+        foreach (var index in CustomizeIndex.Values)
+        {
+            if ((only & index.ToFlag()) != 0)
+                target[index] = desired[index];
+        }
+
+        changeCustomize.UpdateCustomize(mdl, target);
+        return true;
+    }
+
+    /// <summary>
+    /// Write only the stain of one equipment slot of one model, keeping the model's own armor in that slot (so a Penumbra-redirected item stays
+    /// as it is). Uses the same slot update as stain-only changes; never redraws, never touches state.
+    /// </summary>
+    public bool WriteStainOnly(Actor actor, EquipSlot slot, StainIds stains)
+    {
+        var mdl = actor.Model;
+        if (!mdl.IsHuman || slot.ToIndex() >= 10)
+            return false;
+
+        updateSlot.UpdateStain(mdl, slot, stains);
+        return true;
     }
 
     /// <inheritdoc cref="ChangeCustomize(ActorData,in CustomizeArray,ActorState?)"/>

@@ -1,9 +1,12 @@
 ﻿<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <!-- Modified by VierAI (2026): fork version and repository URL. See MODIFICATIONS.md. -->
   <PropertyGroup>
     <RootNamespace>Glamourer</RootNamespace>
     <AssemblyName>Glamourer</AssemblyName>
-    <FileVersion>9.0.0.1</FileVersion>
-    <AssemblyVersion>9.0.0.1</AssemblyVersion>
+    <FileVersion>1.7.1.316</FileVersion>
+    <AssemblyVersion>1.7.1.316</AssemblyVersion>
+    <!-- Public repository URL for the assembly metadata, instead of the local git remote. -->
+    <RepositoryUrl>https://github.com/VierAI/Glamourer</RepositoryUrl>
     <Product>Glamourer</Product>
     <Copyright>Copyright © 2025</Copyright>
     <WarningLevel>4</WarningLevel>

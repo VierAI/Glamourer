@@ -1,3 +1,4 @@
+// Modified by VierAI (2026): ApplySettings.SkipActorApply. See MODIFICATIONS.md.
 using Glamourer.Designs.Links;
 using Glamourer.GameData;
 using Glamourer.State;
@@ -15,7 +16,8 @@ public readonly record struct ApplySettings(
     bool MergeLinks = false,
     bool ResetMaterials = false,
     bool IsFinal = false,
-    bool? ForceModAssociations = null)
+    bool? ForceModAssociations = null,
+    bool SkipActorApply = false)
 {
     public static readonly ApplySettings Manual = new()
     {

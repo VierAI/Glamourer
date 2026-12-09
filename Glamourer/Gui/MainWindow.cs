@@ -1,4 +1,5 @@
-﻿using Dalamud.Interface.ImGuiNotification;
+﻿// Modified by VierAI (2026): support buttons point to this fork's issue tracker. See MODIFICATIONS.md.
+using Dalamud.Interface.ImGuiNotification;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using Glamourer.Config;
@@ -93,7 +94,9 @@ public sealed class MainWindow : Window, IDisposable
         var width = new Vector2(Im.Font.CalculateSize(SupportInfoButtonText).X + Im.Style.FramePadding.X * 2, 0);
         var xPos  = Im.Window.Width - width.X;
         Im.Cursor.Position = new Vector2(xPos, 0);
-        SupportButton.Discord(Glamourer.Messager, width.X);
+        // VierAI-fied: support for this unofficial fork goes to its own issue tracker, not to the official Discord.
+        SupportButton.Link(Glamourer.Messager, "Report Issues (VierAI fork)"u8, "https://github.com/VierAI/Glamourer/issues", width.X,
+            "Open https://github.com/VierAI/Glamourer/issues\nThis is an unofficial fork; please do not ask for help with it on the official Discord."u8);
 
         Im.Cursor.Position = new Vector2(xPos, Im.Style.FrameHeightWithSpacing);
         DrawSupportButton(glamourer);
@@ -152,7 +155,9 @@ public sealed class MainWindow : Window, IDisposable
 
         Im.Line.New();
         Im.Line.New();
-        SupportButton.Discord(Glamourer.Messager, 0);
+        // VierAI-fied: point to this fork's issue tracker instead of the official Discord.
+        SupportButton.Link(Glamourer.Messager, "Report Issues (VierAI fork)"u8, "https://github.com/VierAI/Glamourer/issues", 0,
+            "Open https://github.com/VierAI/Glamourer/issues\nThis is an unofficial fork; please do not ask for help with it on the official Discord."u8);
         Im.Line.Same();
         Im.Line.New();
         Im.Line.New();

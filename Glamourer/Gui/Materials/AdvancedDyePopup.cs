@@ -1,4 +1,5 @@
-﻿using Dalamud.Interface;
+﻿// Modified by VierAI (2026): advanced dye resets are marked as user edits for the sticky outfit. See MODIFICATIONS.md.
+using Dalamud.Interface;
 using FFXIVClientStructs.FFXIV.Client.Graphics.Kernel;
 using FFXIVClientStructs.FFXIV.Client.System.Resource.Handle;
 using Glamourer.Config;
@@ -96,7 +97,7 @@ public sealed unsafe class AdvancedDyePopup(
                 for (var i = 0; i < values.Length; ++i)
                     values[i] = MaterialValueIndex.FromKey(valueSpan[i].Key);
                 foreach (var key in values)
-                    stateManager.ResetMaterialValue(_state, key, ApplySettings.Game);
+                    stateManager.ResetMaterialValueByUser(_state, key);
             }
         }
         else
@@ -169,7 +170,7 @@ public sealed unsafe class AdvancedDyePopup(
                     Im.Text("\nRight-Click to remove ineffective advanced dyes."u8);
                     if (Im.Mouse.IsClicked(MouseButton.Right))
                         for (byte row = 0; row < ColorTable.NumRows; ++row)
-                            stateManager.ResetMaterialValue(_state, index with { RowIndex = row }, ApplySettings.Game);
+                            stateManager.ResetMaterialValueByUser(_state, index with { RowIndex = row });
                 }
             }
 
@@ -435,7 +436,7 @@ public sealed unsafe class AdvancedDyePopup(
         Im.Line.SameInner();
         if (ImEx.Icon.Button(LunaStyle.UndoIcon, "Reset this table to game state."u8, !_anyChanged))
             for (byte i = 0; i < ColorTable.NumRows; ++i)
-                stateManager.ResetMaterialValue(_state, materialIndex with { RowIndex = i }, ApplySettings.Game);
+                stateManager.ResetMaterialValueByUser(_state, materialIndex with { RowIndex = i });
     }
 
     private void DrawRow(ref ColorTableRow row, MaterialValueIndex index, in ColorTable.Table table)
@@ -594,7 +595,7 @@ public sealed unsafe class AdvancedDyePopup(
 
         Im.Line.Same(0, spacing.X);
         if (ImEx.Icon.Button(LunaStyle.UndoIcon, "Reset this row to game state."u8, !changed))
-            stateManager.ResetMaterialValue(_state, index, ApplySettings.Game);
+            stateManager.ResetMaterialValueByUser(_state, index);
 
         if (applied)
             stateManager.ChangeMaterialValue(_state, index, value, ApplySettings.Manual);

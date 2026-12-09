@@ -1,4 +1,5 @@
-﻿using Glamourer.Automation;
+﻿// Modified by VierAI (2026): sticky outfit integration in the game update hooks. See MODIFICATIONS.md.
+using Glamourer.Automation;
 using Glamourer.Events;
 using Glamourer.Interop;
 using Glamourer.Interop.Penumbra;
@@ -47,6 +48,7 @@ public sealed class StateListener : IDisposable, IRequiredService
     private readonly StateFinalized            _stateFinalized;
     private readonly EnableDrawEvent           _enableDraw;
     private readonly AutoDesignApplier         _autoDesignApplier;
+    private readonly StickyOutfitService       _stickyOutfit;
     private readonly FunModule                 _funModule;
     private readonly HumanModelList            _humans;
     private readonly MovedEquipment            _movedEquipment;
@@ -68,7 +70,7 @@ public sealed class StateListener : IDisposable, IRequiredService
         FunModule funModule, HumanModelList humans, StateApplier applier, MovedEquipment movedEquipment, ActorObjectManager objects,
         GPoseService gPose, ChangeCustomizeService changeCustomizeService, CustomizeService customizations, ICondition condition,
         CrestService crestService, BonusSlotUpdating bonusSlotUpdating, StateFinalized stateFinalized, VieraEarStateChanged vieraEarState,
-        EnableDrawEvent enableDraw)
+        EnableDrawEvent enableDraw, StickyOutfitService stickyOutfit)
     {
         _manager                = manager;
         _items                  = items;
@@ -96,6 +98,7 @@ public sealed class StateListener : IDisposable, IRequiredService
         _stateFinalized         = stateFinalized;
         _vieraEarState          = vieraEarState;
         _enableDraw             = enableDraw;
+        _stickyOutfit           = stickyOutfit;
         Subscribe();
     }
 
@@ -133,12 +136,22 @@ public sealed class StateListener : IDisposable, IRequiredService
         _creatingIdentifier = actor.GetIdentifier(_actors);
         ref var modelId   = ref *(uint*)args.ModelId;
         ref var customize = ref *(CustomizeArray*)args.Customize;
-        if (_autoDesignApplier.Reduce(actor, _creatingIdentifier, out _creatingState))
+        // Obtain state even when automation has nothing to reduce (first login, no set), so sticky can still reapply.
+        // The GetOrCreate fallback is local-player only; other actors must follow the upstream Reduce-only path
+        // so we do not create state or write back into create args when another player first appears (for example synced players).
+        // With sticky off, nothing needs that state, so upstream behaviour is kept exactly.
+        if (_autoDesignApplier.Reduce(actor, _creatingIdentifier, out _creatingState)
+         || (_stickyOutfit.Active && _creatingIdentifier.Type is IdentifierType.Player && actor.Valid && actor.Index.Index == 0
+             && _manager.GetOrCreate(_creatingIdentifier, actor, out _creatingState)))
         {
             _isPlayerNpc = _creatingIdentifier.Type is IdentifierType.Player
              && actor.IsCharacter
              && actor.AsCharacter->GetObjectKind() is ObjectKind.EventNpc;
-            switch (UpdateBaseData(actor, _creatingState, modelId, args.Customize, args.EquipData))
+            var createModelId = modelId;
+            EquipFlag transformedSlots      = 0;
+            var       customizeTransformed = false;
+            var baseUpdate    = UpdateBaseData(actor, _creatingState, modelId, args.Customize, args.EquipData);
+            switch (baseUpdate)
             {
                 // TODO 20260824 handle right
                 case UpdateState.Change:      break;
@@ -146,12 +159,22 @@ public sealed class StateListener : IDisposable, IRequiredService
                 case UpdateState.NoChange:
 
                     modelId = _creatingState.ModelData.ModelId;
-                    UpdateCustomize(actor, _creatingState, ref customize, true);
+                    customizeTransformed = UpdateCustomize(actor, _creatingState, ref customize, true) is UpdateState.Transformed;
                     foreach (var slot in EquipSlotExtensions.EqdpSlots)
-                        HandleEquipSlot(actor, _creatingState, slot, ref ((CharacterArmor*)args.EquipData)[slot.ToIndex()]);
+                    {
+                        if (HandleEquipSlot(actor, _creatingState, slot, ref ((CharacterArmor*)args.EquipData)[slot.ToIndex()])
+                         is UpdateState.Transformed)
+                            transformedSlots |= slot.ToFlag();
+                    }
 
                     break;
             }
+
+            // Re-assert the sticky outfit after game base-data updates. Write create args only on NoChange and only if a stored
+            // outfit was actually reapplied, so a transformed or model-id-changed actor is not overwritten.
+            if (_stickyOutfit.OnCharacterCreating(actor, _creatingIdentifier, _creatingState) && baseUpdate is UpdateState.NoChange)
+                _stickyOutfit.WriteCreateArgs(actor, _creatingIdentifier, _creatingState, ref customize, args.EquipData, createModelId,
+                    transformedSlots, customizeTransformed);
 
             _creatingState.TempUnlock();
         }
@@ -177,43 +200,75 @@ public sealed class StateListener : IDisposable, IRequiredService
         UpdateCustomize(actor, _customizeState, ref arguments.Customize, false);
     }
 
-    private void UpdateCustomize(Actor actor, ActorState state, ref CustomizeArray customize, bool checkTransform)
+    private UpdateState UpdateCustomize(Actor actor, ActorState state, ref CustomizeArray customize, bool checkTransform)
     {
-        switch (UpdateBaseData(actor, state, customize, checkTransform))
+        var update = UpdateBaseData(actor, state, customize, checkTransform);
+        switch (update)
         {
             case UpdateState.Transformed: break;
             case UpdateState.Change:
                 var model = state.ModelData.Customize;
                 if (customize.Gender != model.Gender || customize.Clan != model.Clan)
                 {
-                    _manager.ChangeEntireCustomize(state, in customize, CustomizeFlagExtensions.All, ApplySettings.Game);
-                    return;
+                    var pushedCg = StickyDiag.Push("UpdateCustomize hook clan/gender");
+                    try
+                    {
+                        _manager.ChangeEntireCustomize(state, in customize, CustomizeFlagExtensions.All, ApplySettings.Game);
+                    }
+                    finally
+                    {
+                        StickyDiag.Pop(pushedCg);
+                    }
+
+                    return update;
                 }
 
                 var set = _customizations.Manager.GetSet(model.Clan, model.Gender);
                 foreach (var index in CustomizationExtensions.AllBasic)
                 {
-                    if (!state.Sources[index].IsFixed())
+                    if (!_stickyOutfit.ProtectsFromGame(actor, state.Identifier, state.Sources[index]))
                     {
                         var newValue = customize[index];
                         var oldValue = model[index];
                         if (newValue != oldValue)
                         {
                             if (set.Validate(index, newValue, out _, model.Face))
-                                _manager.ChangeCustomize(state, index, newValue, ApplySettings.Game);
+                            {
+                                var pushedUc = index is CustomizeIndex.BustSize && StickyDiag.Push("UpdateCustomize hook");
+                                try
+                                {
+                                    _manager.ChangeCustomize(state, index, newValue, ApplySettings.Game);
+                                }
+                                finally
+                                {
+                                    StickyDiag.Pop(pushedUc);
+                                }
+                            }
                             else
+                            {
+                                if (index is CustomizeIndex.BustSize)
+                                    StickyDiag.Bust(state, newValue, oldValue, state.Sources[index], "UpdateCustomize hook rejected");
                                 customize[index] = oldValue;
+                            }
                         }
                     }
                     else
                     {
+                        if (index is CustomizeIndex.BustSize)
+                            StickyDiag.Bust(state, customize[index], model[index], state.Sources[index], "UpdateCustomize hook protect");
                         customize[index] = model[index];
                     }
                 }
 
                 break;
-            case UpdateState.NoChange: customize = state.ModelData.Customize; break;
+            case UpdateState.NoChange:
+                StickyDiag.Bust(state, customize[CustomizeIndex.BustSize], state.ModelData.Customize[CustomizeIndex.BustSize],
+                    state.Sources[CustomizeIndex.BustSize], "UpdateCustomize NoChange");
+                customize = state.ModelData.Customize;
+                break;
         }
+
+        return update;
     }
 
     /// <summary>
@@ -259,7 +314,7 @@ public sealed class StateListener : IDisposable, IRequiredService
                 // Update model state if not on fixed design.
                 case UpdateState.Change:
                     var apply = false;
-                    if (!state.Sources[arguments.Slot].IsFixed())
+                    if (!_stickyOutfit.ProtectsFromGame(actor, state.Identifier, state.Sources[arguments.Slot]))
                         _manager.ChangeBonusItem(state, arguments.Slot, state.BaseData.BonusItem(arguments.Slot), ApplySettings.Game);
                     else
                         apply = true;
@@ -302,13 +357,17 @@ public sealed class StateListener : IDisposable, IRequiredService
             if (model.Value == current.Value || !_items.ItemData.TryGetValue(item, EquipSlot.MainHand, out var changedItem))
                 continue;
 
+            // Sticky outfit: a gear set re-click or a move of gear that looks like the game's own must not overwrite the local
+            // player's user values; equipping something different still takes effect.
+            var player  = objects.Valid ? objects.Objects[0] : default;
             var changed = changedItem.Weapon(stain);
             var itemChanged = current.Skeleton == changed.Skeleton
              && current.Variant == changed.Variant
              && current.Weapon == changed.Weapon
-             && !state.Sources[slot, false].IsFixed();
+             && !_stickyOutfit.ProtectsFromGame(player, identifier, state.Sources[slot, false]);
 
-            var stainChanged = current.Stains == changed.Stains && !state.Sources[slot, true].IsFixed();
+            var stainChanged = current.Stains == changed.Stains
+             && !_stickyOutfit.ProtectsFromGame(player, identifier, state.Sources[slot, true]);
 
             switch (itemChanged, stainChanged)
             {
@@ -366,12 +425,13 @@ public sealed class StateListener : IDisposable, IRequiredService
             // Do nothing. But this usually can not happen because the hooked function also writes to game objects later.
             case UpdateState.Transformed: break;
             case UpdateState.Change:
-                if (!state.Sources[arguments.Slot, false].IsFixed())
+                // Sticky outfit: like armor slots, the local player's user weapon and weapon dye survive a game weapon load.
+                if (!_stickyOutfit.ProtectsFromGame(arguments.Actor, identifier, state.Sources[arguments.Slot, false]))
                     _manager.ChangeItem(state, arguments.Slot, state.BaseData.Item(arguments.Slot), ApplySettings.Game);
                 else
                     apply = true;
 
-                if (!state.Sources[arguments.Slot, true].IsFixed())
+                if (!_stickyOutfit.ProtectsFromGame(arguments.Actor, identifier, state.Sources[arguments.Slot, true]))
                     _manager.ChangeStains(state, arguments.Slot, state.BaseData.Stain(arguments.Slot), ApplySettings.Game);
                 else
                     apply = true;
@@ -514,20 +574,21 @@ public sealed class StateListener : IDisposable, IRequiredService
     }
 
     /// <summary> Handle a full equip slot update for base data and model data. </summary>
-    private void HandleEquipSlot(Actor actor, ActorState state, EquipSlot slot, ref CharacterArmor armor)
+    private UpdateState HandleEquipSlot(Actor actor, ActorState state, EquipSlot slot, ref CharacterArmor armor)
     {
-        switch (UpdateBaseData(actor, state, slot, armor))
+        var update = UpdateBaseData(actor, state, slot, armor);
+        switch (update)
         {
             // Base data changed equipment while actors were not there.
             // Update model state if not on fixed design.
             case UpdateState.Change:
                 var apply = false;
-                if (!state.Sources[slot, false].IsFixed())
+                if (!_stickyOutfit.ProtectsFromGame(actor, state.Identifier, state.Sources[slot, false]))
                     _manager.ChangeItem(state, slot, state.BaseData.Item(slot), ApplySettings.Game);
                 else
                     apply = true;
 
-                if (!state.Sources[slot, true].IsFixed())
+                if (!_stickyOutfit.ProtectsFromGame(actor, state.Identifier, state.Sources[slot, true]))
                     _manager.ChangeStains(state, slot, state.BaseData.Stain(slot), ApplySettings.Game);
                 else
                     apply = true;
@@ -540,8 +601,14 @@ public sealed class StateListener : IDisposable, IRequiredService
             case UpdateState.HatHack:
                 armor = state.ModelData.ArmorWithState(slot);
                 break;
-            case UpdateState.Transformed: break;
+            case UpdateState.Transformed:
+                // Penumbra model redirects look like transforms; only the local player's manual stain
+                // is written, so a Glamourer dye on an undyeable or redirected item is not dropped.
+                _stickyOutfit.TryWriteTransformedStain(actor, state.Identifier, state, slot, ref armor);
+                break;
         }
+
+        return update;
     }
 
     private void OnCrestChange(in CrestService.Arguments arguments)
@@ -556,7 +623,7 @@ public sealed class StateListener : IDisposable, IRequiredService
         switch (UpdateBaseCrest(arguments.Actor, state, arguments.Slot, arguments.Value))
         {
             case UpdateState.Change:
-                if (!state.Sources[arguments.Slot].IsFixed())
+                if (!_stickyOutfit.ProtectsFromGame(arguments.Actor, identifier, state.Sources[arguments.Slot]))
                     _manager.ChangeCrest(state, arguments.Slot, state.BaseData.Crest(arguments.Slot), ApplySettings.Game);
                 else
                     arguments.Value = state.ModelData.Crest(arguments.Slot);
@@ -913,7 +980,8 @@ public sealed class StateListener : IDisposable, IRequiredService
         _applier.ChangeMetaState(data, MetaIndex.WeaponState, _creatingState.ModelData.IsWeaponVisible());
         _applier.ChangeVisorState(args.DrawObject, _creatingState.ModelData.IsVisorToggled());
 
-        ApplyParameters(_creatingState, args.DrawObject);
+        ApplyParameters(args.GameObject, _creatingState, args.DrawObject);
+        ApplyPostCreateCustomize(args.GameObject, _creatingState, "CreatedCharacterBase");
     }
 
 
@@ -926,7 +994,54 @@ public sealed class StateListener : IDisposable, IRequiredService
             return;
 
         _applier.ChangeEarState(character.Model, _creatingState.ModelData.AreEarsVisible());
+        // Bust size (and other non-redraw customize like muscle) is a post-create scale
+        // computed from the game object's CustomizeData, which sticky/automation do not
+        // update (SkipActorApply / create-args only). Ear length is baked at create and
+        // is unaffected. Revert-to-automation works because it calls UpdateDrawData.
+        // Push the state's customize onto the new draw object after it is enabled.
+        ApplyPostCreateCustomize(character, _creatingState, "AfterEnableDraw");
         _creatingState = null;
+    }
+
+    /// <summary>
+    /// Apply non-redraw customization (BustSize, MuscleMass, colors, etc.) to a just-created
+    /// draw object. Skips if nothing differs or if the difference would require a redraw.
+    /// </summary>
+    private unsafe void ApplyPostCreateCustomize(Actor actor, ActorState state, string path)
+    {
+        if (!actor.Valid || actor.Index.Index != 0 || !_stickyOutfit.Active || _objects.IsInGPose)
+            return;
+
+        if (state.IsLocked || actor.IsTransformed || !state.ModelData.IsHuman || !actor.Model.IsHuman)
+            return;
+
+        // Arm the post-load watch on every local create: stains and customize values can be rewritten by the game after load.
+        _stickyOutfit.WatchPostCreate();
+
+        var desired = state.ModelData.Customize;
+        var model   = actor.Model.GetCustomize();
+        var flags   = CustomizeArray.Compare(model, desired);
+        if (StickyDiag.Enabled)
+        {
+            var actorBust = actor.IsCharacter ? (*actor.Customize)[CustomizeIndex.BustSize].Value : (byte)255;
+            StickyDiag.Info(
+                $"{path} flags={flags} actorBust={actorBust} modelBust={model[CustomizeIndex.BustSize].Value} stateBust={desired[CustomizeIndex.BustSize].Value} src={state.Sources[CustomizeIndex.BustSize]}");
+        }
+
+        if (flags == 0 || flags.RequiresRedraw())
+            return;
+
+        var pushed = StickyDiag.Push(path);
+        try
+        {
+            StickyDiag.Bust(state, model[CustomizeIndex.BustSize], desired[CustomizeIndex.BustSize], state.Sources[CustomizeIndex.BustSize], path);
+            // Only this actor's model, through the non-redraw update: never touches GPose copies and never redraws.
+            _applier.WriteCustomizeOnly(actor, desired, flags);
+        }
+        finally
+        {
+            StickyDiag.Pop(pushed);
+        }
     }
 
     private void OnCustomizeChanged(in Model model)
@@ -942,11 +1057,11 @@ public sealed class StateListener : IDisposable, IRequiredService
                 return;
         }
 
-        ApplyParameters(_customizeState, model);
+        ApplyParameters(_penumbra.GameObjectFromDrawObject(model), _customizeState, model);
         _customizeState = null;
     }
 
-    private void ApplyParameters(ActorState state, Model model)
+    private void ApplyParameters(Actor actor, ActorState state, Model model)
     {
         if (!model.IsHuman)
             return;
@@ -962,7 +1077,8 @@ public sealed class StateListener : IDisposable, IRequiredService
                         _manager.ChangeCustomizeParameter(state, flag, newValue, ApplySettings.Game);
                     break;
                 case StateSource.Manual:
-                    if (state.BaseData.Parameters.Set(flag, newValue))
+                    // Sticky outfit: the local player's user parameters survive a game base change on load.
+                    if (state.BaseData.Parameters.Set(flag, newValue) && !_stickyOutfit.ProtectsFromGame(actor, state.Identifier, StateSource.Manual))
                         _manager.ChangeCustomizeParameter(state, flag, newValue, ApplySettings.Game);
                     else
                         model.ApplySingleParameterData(flag, state.ModelData.Parameters);

@@ -1,3 +1,4 @@
+// Modified by VierAI (2026): SkipActorApply, per-thread batch source for the sticky outfit. See MODIFICATIONS.md.
 using Glamourer.Api.Enums;
 using Glamourer.Config;
 using Glamourer.Designs;
@@ -33,6 +34,31 @@ public class StateEditor(
     protected readonly StateFinalized      StateFinalized = stateFinalized;
     protected readonly Configuration       Config         = config;
     protected readonly ItemManager         Items          = items;
+
+    [ThreadStatic]
+    private static StateSource? _batchSource;
+
+    /// <summary>
+    /// VierAI-fied: the source of the design apply, reset or reapply batch whose StateChanged/StateFinalized events are being raised
+    /// on this thread, or Game outside of any batch. The Design event itself keeps upstream's source (see ApplyDesign),
+    /// so the sticky outfit reads the real source from here. Per thread and restored on exit, so nested batches cannot leak.
+    /// </summary>
+    public StateSource LastBatchSource
+        => _batchSource ?? StateSource.Game;
+
+    /// <summary> Mark the events raised until the returned scope is disposed as part of a batch from the given source. </summary>
+    public BatchScope BeginBatch(StateSource source)
+    {
+        var previous = _batchSource;
+        _batchSource = source;
+        return new BatchScope(previous);
+    }
+
+    public readonly struct BatchScope(StateSource? previous) : IDisposable
+    {
+        public void Dispose()
+            => _batchSource = previous;
+    }
 
     /// <summary> Turn an actor to. </summary>
     public void ChangeModelId(ActorState state, uint modelId, CustomizeArray customize, nint equipData, StateSource source,
@@ -450,12 +476,14 @@ public class StateEditor(
             }
         }
 
-        var actors = settings.Source.RequiresChange()
+        // SkipActorApply is used when the state is edited while the draw object is being created, which picks up the state by itself.
+        var actors = settings.Source.RequiresChange() && !settings.SkipActorApply
             ? Applier.ApplyAll(state, requiresRedraw, false)
             : ActorData.Invalid;
 
         Glamourer.Log.Verbose(
             $"Applied design to {state.Identifier.Incognito(null)}. [Affecting {actors.ToLazyString("nothing")}.]");
+        using var batch = BeginBatch(settings.Source);
         StateChanged.Invoke(new StateChanged.Arguments(StateChangeType.Design, state.Sources[MetaIndex.Wetness], state,
             actors)); // FIXME: maybe later
         if (settings.IsFinal)

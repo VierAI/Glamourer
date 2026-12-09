@@ -1,4 +1,5 @@
-﻿using Dalamud.Plugin.Services;
+﻿// Modified by VierAI (2026): non-redraw writes, batch source, user advanced dye reset, diagnostics. See MODIFICATIONS.md.
+using Dalamud.Plugin.Services;
 using Glamourer.Api.Enums;
 using Glamourer.Config;
 using Glamourer.Designs;
@@ -249,10 +250,12 @@ public sealed class StateManager(
          || !state.ModelData.IsHuman
          || CustomizeArray.Compare(state.ModelData.Customize, state.BaseData.Customize).RequiresRedraw();
 
+        var oldBust = state.ModelData.Customize[CustomizeIndex.BustSize];
         state.ModelData = state.BaseData;
         state.ModelData.SetIsWet(false);
         foreach (var index in CustomizeIndex.Values)
             state.Sources[index] = StateSource.Game;
+        StickyDiag.Bust(state, oldBust, state.ModelData.Customize[CustomizeIndex.BustSize], source, "ResetState");
 
         foreach (var slot in EquipSlotExtensions.FullSlots)
         {
@@ -289,6 +292,7 @@ public sealed class StateManager(
             $"Reset entire state of {state.Identifier.Incognito(null)} to game base. [Affecting {objects.ToLazyString("nothing")}.]");
         StateChanged.Invoke(new StateChanged.Arguments(StateChangeType.Reset, source, state, objects));
         // only invoke if we define this reset call as the final call in our state update.
+        using var batch = BeginBatch(source);
         if (isFinal)
             StateFinalized.Invoke(new StateFinalized.Arguments(StateFinalizationType.Revert, objects));
     }
@@ -309,6 +313,7 @@ public sealed class StateManager(
             $"Reset advanced dye state of {state.Identifier.Incognito(null)} to game base. [Affecting {objects.ToLazyString("nothing")}.]");
         StateChanged.Invoke(new StateChanged.Arguments(StateChangeType.Reset, source, state, objects));
         // Update that we have completed a full operation. (We can do this directly as nothing else is linked)
+        using var batch = BeginBatch(source);
         StateFinalized.Invoke(new StateFinalized.Arguments(StateFinalizationType.RevertAdvanced, objects));
     }
 
@@ -330,6 +335,7 @@ public sealed class StateManager(
             $"Reset advanced customization state of {state.Identifier.Incognito(null)} to game base. [Affecting {objects.ToLazyString("nothing")}.]");
         StateChanged.Invoke(new StateChanged.Arguments(StateChangeType.Reset, source, state, objects));
         // Update that we have completed a full operation. (We can do this directly as nothing else is linked)
+        using var batch = BeginBatch(source);
         StateFinalized.Invoke(new StateFinalized.Arguments(StateFinalizationType.RevertAdvanced, objects));
     }
 
@@ -357,6 +363,7 @@ public sealed class StateManager(
             $"Reset advanced customization and dye state of {state.Identifier.Incognito(null)} to game base. [Affecting {data.ToLazyString("nothing")}.]");
         StateChanged.Invoke(new StateChanged.Arguments(StateChangeType.Reset, source, state, data));
         // Update that we have completed a full operation. (We can do this directly as nothing else is linked)
+        using var batch = BeginBatch(source);
         StateFinalized.Invoke(new StateFinalized.Arguments(StateFinalizationType.RevertAdvanced, data));
     }
 
@@ -368,14 +375,17 @@ public sealed class StateManager(
         foreach (var flag in CustomizationExtensions.All)
             state.Sources[flag] = StateSource.Game;
 
+        var oldBust = state.ModelData.Customize[CustomizeIndex.BustSize];
         state.ModelData.ModelId   = state.BaseData.ModelId;
         state.ModelData.Customize = state.BaseData.Customize;
+        StickyDiag.Bust(state, oldBust, state.ModelData.Customize[CustomizeIndex.BustSize], source, "ResetCustomize");
         var data = ActorData.Invalid;
         if (source is not StateSource.Game)
             data = Applier.ChangeCustomize(state, true);
         Glamourer.Log.Verbose(
             $"Reset customization state of {state.Identifier.Incognito(null)} to game base. [Affecting {data.ToLazyString("nothing")}.]");
         // Update that we have completed a full operation. (We can do this directly as nothing else is linked)
+        using var batch = BeginBatch(source);
         StateFinalized.Invoke(new StateFinalized.Arguments(StateFinalizationType.RevertCustomize, data));
     }
 
@@ -427,6 +437,7 @@ public sealed class StateManager(
         Glamourer.Log.Verbose(
             $"Reset equipment state of {state.Identifier.Incognito(null)} to game base. [Affecting {data.ToLazyString("nothing")}.]");
         // Update that we have completed a full operation. (We can do this directly as nothing else is linked)
+        using var batch = BeginBatch(source);
         StateFinalized.Invoke(new StateFinalized.Arguments(StateFinalizationType.RevertEquipment, data));
     }
 
@@ -435,11 +446,14 @@ public sealed class StateManager(
         if (!state.Unlock(key))
             return;
 
+        var oldBust = state.ModelData.Customize[CustomizeIndex.BustSize];
         foreach (var index in CustomizeIndex.Values.Where(i => state.Sources[i] is StateSource.Fixed))
         {
             state.Sources[index]             = StateSource.Game;
             state.ModelData.Customize[index] = state.BaseData.Customize[index];
         }
+
+        StickyDiag.Bust(state, oldBust, state.ModelData.Customize[CustomizeIndex.BustSize], StateSource.Game, "ResetStateFixed");
 
         foreach (var slot in EquipSlotExtensions.FullSlots)
         {
@@ -504,6 +518,21 @@ public sealed class StateManager(
         }
     }
 
+    /// <summary> VierAI-fied: reset an advanced dye value from the UI. Same as the Game reset, but marked as a user batch for the sticky outfit. </summary>
+    public void ResetMaterialValueByUser(ActorState state, MaterialValueIndex index)
+    {
+        using var batch = BeginBatch(StateSource.Manual);
+        ResetMaterialValue(state, index, ApplySettings.Game);
+    }
+
+    /// <summary> Write only the given customize values of the state into the actor's model, without redraw and without touching the state. </summary>
+    public bool WriteCustomizeOnly(Actor actor, ActorState state, CustomizeFlag only)
+        => Applier.WriteCustomizeOnly(actor, state.ModelData.Customize, only);
+
+    /// <summary> Write only one stain of the state into the actor's model slot, without redraw and without touching the state. </summary>
+    public bool WriteStainOnly(Actor actor, EquipSlot slot, StainIds stains)
+        => Applier.WriteStainOnly(actor, slot, stains);
+
     public void ReapplyState(Actor actor, bool forceRedraw, StateSource source, bool isFinal = false)
     {
         if (!GetOrCreate(actor, out var state))
@@ -519,6 +548,7 @@ public sealed class StateManager(
          || !actor.Model.IsHuman
          || CustomizeArray.Compare(actor.Model.GetCustomize(), state.ModelData.Customize).RequiresRedraw(), false);
         StateChanged.Invoke(new StateChanged.Arguments(StateChangeType.Reapply, source, state, data));
+        using var batch = BeginBatch(source);
         if (isFinal)
             StateFinalized.Invoke(new StateFinalized.Arguments(StateFinalizationType.Reapply, data));
     }
@@ -541,6 +571,7 @@ public sealed class StateManager(
          || CustomizeArray.Compare(actor.Model.GetCustomize(), state.ModelData.Customize).RequiresRedraw(), false);
         StateChanged.Invoke(new StateChanged.Arguments(StateChangeType.Reapply, source, state, data));
         // invoke the automation update based on what reset is.
+        using var batch = BeginBatch(source);
         StateFinalized.Invoke(new StateFinalized.Arguments(wasReset ? StateFinalizationType.RevertAutomation : StateFinalizationType.ReapplyAutomation, data));
     }
 

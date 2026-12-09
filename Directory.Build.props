@@ -1,0 +1,10 @@
+<Project>
+  <!-- Applies to every project under this directory (Glamourer, Luna, Glamourer.Api, Penumbra.*), so that no PDB embeds local build paths. -->
+  <PropertyGroup>
+    <Deterministic>true</Deterministic>
+    <DeterministicSourcePaths>true</DeterministicSourcePaths>
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <!-- Also map the checkout root explicitly, so a build from a plain source tarball (no .git) does not embed local paths either. -->
+    <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
+  </PropertyGroup>
+</Project>

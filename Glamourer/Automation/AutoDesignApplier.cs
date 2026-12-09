@@ -1,4 +1,6 @@
-﻿using Dalamud.Plugin.Services;
+﻿// Modified by VierAI (2026): sticky outfit diagnostics context. See MODIFICATIONS.md.
+using System.Text;
+using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using Glamourer.Config;
 using Glamourer.Designs;
@@ -179,7 +181,7 @@ public sealed class AutoDesignApplier : IDisposable, IRequiredService
             {
                 if (_state.GetOrCreate(id, data.Objects[0], out var state))
                 {
-                    Reduce(data.Objects[0], state, set, _config.RespectManualOnAutomationUpdate, false, true, out var forcedRedraw);
+                    Reduce(data.Objects[0], state, set, _config.RespectManualOnAutomationUpdate, false, true, "set-enable", out var forcedRedraw);
                     foreach (var actor in data.Objects)
                         _state.ReapplyAutomationState(actor, forcedRedraw, false, StateSource.Fixed);
                 }
@@ -191,7 +193,7 @@ public sealed class AutoDesignApplier : IDisposable, IRequiredService
                     var specificId = actor.GetIdentifier(_actors);
                     if (_state.GetOrCreate(specificId, actor, out var state))
                     {
-                        Reduce(actor, state, set, _config.RespectManualOnAutomationUpdate, false, true, out var forcedRedraw);
+                        Reduce(actor, state, set, _config.RespectManualOnAutomationUpdate, false, true, "set-enable", out var forcedRedraw);
                         _state.ReapplyAutomationState(actor, forcedRedraw, false, StateSource.Fixed);
                     }
                 }
@@ -223,7 +225,7 @@ public sealed class AutoDesignApplier : IDisposable, IRequiredService
 
         var respectManual = state.LastJob == newJob.Id;
         state.LastJob = actor.Job;
-        Reduce(actor, state, set, respectManual, true, true, out var forcedRedraw);
+        Reduce(actor, state, set, respectManual, true, true, "job", out var forcedRedraw);
         _state.ReapplyState(actor, forcedRedraw, StateSource.Fixed);
     }
 
@@ -237,7 +239,8 @@ public sealed class AutoDesignApplier : IDisposable, IRequiredService
             _state.ResetState(state, StateSource.Game);
 
         if (GetPlayerSet(identifier, out var set))
-            Reduce(actor, state, set, false, false, forcedNew, out forcedRedraw);
+            Reduce(actor, state, set, false, false, forcedNew, reset ? "reapply-reset" : forcedNew ? "reapply-new" : "reapply",
+                out forcedRedraw);
     }
 
     public bool Reduce(Actor actor, ActorIdentifier identifier, [NotNullWhen(true)] out ActorState? state)
@@ -258,19 +261,28 @@ public sealed class AutoDesignApplier : IDisposable, IRequiredService
             return true;
         }
 
-        var respectManual = !state.UpdateTerritory(_clientState.TerritoryType) || !_config.RevertManualChangesOnZoneChange;
+        var zoneChanged   = state.UpdateTerritory(_clientState.TerritoryType);
+        var respectManual = !zoneChanged || !_config.RevertManualChangesOnZoneChange;
         if (!respectManual)
             _state.ResetState(state, StateSource.Game);
-        Reduce(actor, state, set, respectManual, false, false, out _);
+        Reduce(actor, state, set, respectManual, false, false, zoneChanged ? "zone" : "reduce", out _);
         return true;
     }
 
     private unsafe void Reduce(Actor actor, ActorState state, AutoDesignSet set, bool respectManual, bool fromJobChange, bool newApplication,
-        out bool forcedRedraw)
+        string why, out bool forcedRedraw)
     {
         if (set.BaseState is AutoDesignSet.Base.Game)
         {
-            _state.ResetStateFixed(state, respectManual);
+            var pushed = StickyDiag.Push("automation ResetStateFixed", why, respectManual, fromJobChange);
+            try
+            {
+                _state.ResetStateFixed(state, respectManual);
+            }
+            finally
+            {
+                StickyDiag.Pop(pushed);
+            }
         }
         else if (!respectManual)
         {
@@ -307,9 +319,54 @@ public sealed class AutoDesignApplier : IDisposable, IRequiredService
             mergedDesign.ResetTemporarySettings = true;
         }
 
-        _state.ApplyDesign(state, mergedDesign, new ApplySettings(0, StateSource.Fixed, respectManual, fromJobChange));
+        if (StickyDiag.Enabled && actor.Valid && actor.Index.Index == 0)
+            LogBustApplyingDesigns(actor, state, set, why, respectManual, fromJobChange);
+
+        var applyPushed = StickyDiag.Push("automation ApplyDesign", why, respectManual, fromJobChange);
+        try
+        {
+            _state.ApplyDesign(state, mergedDesign, new ApplySettings(0, StateSource.Fixed, respectManual, fromJobChange));
+        }
+        finally
+        {
+            StickyDiag.Pop(applyPushed);
+        }
+
         forcedRedraw = mergedDesign.ForcedRedraw;
     }
+
+    private void LogBustApplyingDesigns(Actor actor, ActorState state, AutoDesignSet set, string why, bool respectManual, bool fromJobChange)
+    {
+        var stateBust = state.ModelData.Customize[CustomizeIndex.BustSize];
+        var stateSrc  = state.Sources[CustomizeIndex.BustSize];
+        StringBuilder? sb = null;
+        for (var i = 0; i < set.Designs.Count; ++i)
+        {
+            var d = set.Designs[i];
+            if (!d.Conditions.Match(actor))
+                continue;
+
+            var apply = d.ApplyWhat();
+            if (!apply.CustomizeRaw.HasFlag(CustomizeFlag.BustSize))
+                continue;
+
+            var value = d.Design.GetDesignData(state.BaseData).Customize[CustomizeIndex.BustSize];
+            sb ??= new StringBuilder();
+            if (sb.Length > 0)
+                sb.Append("; ");
+            sb.Append($"#{i} ({d.Conditions}) bust={value.Value}");
+        }
+
+        if (sb is null)
+            return;
+
+        StickyDiag.Info(
+            $"automation why={why} respectManual={respectManual} jobChange={fromJobChange} stateBust={stateBust.Value} src={stateSrc} matching=[{sb}]");
+    }
+
+    /// <summary> Get the currently enabled automation set for an identifier, world-specific first and all-world afterward. </summary>
+    public bool TryGetPlayerSet(ActorIdentifier identifier, [NotNullWhen(true)] out AutoDesignSet? set)
+        => GetPlayerSet(identifier, out set);
 
     /// <summary> Get world-specific first and all-world afterward. </summary>
     private bool GetPlayerSet(ActorIdentifier identifier, [NotNullWhen(true)] out AutoDesignSet? set)
@@ -363,7 +420,7 @@ public sealed class AutoDesignApplier : IDisposable, IRequiredService
 
         var respectManual = arguments.PriorId == arguments.Id;
         NewGearsetId = arguments.Id;
-        Reduce(data.Objects[0], state, set, respectManual, arguments.JobId != state.LastJob, arguments.PriorId == arguments.Id,
+        Reduce(data.Objects[0], state, set, respectManual, arguments.JobId != state.LastJob, arguments.PriorId == arguments.Id, "gearset",
             out var forcedRedraw);
         NewGearsetId = -1;
         foreach (var actor in data.Objects)

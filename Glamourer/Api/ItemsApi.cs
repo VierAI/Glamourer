@@ -1,4 +1,5 @@
-﻿using Glamourer.Api.Api;
+﻿// Modified by VierAI (2026): IPC meta state changes use an IPC source. See MODIFICATIONS.md.
+using Glamourer.Api.Api;
 using Glamourer.Api.Enums;
 using Glamourer.Designs;
 using Glamourer.Services;
@@ -146,7 +147,7 @@ public class ItemsApi(ApiHelpers helpers, ItemManager itemManager, StateManager 
         var indices = types.ToIndices();
         foreach (var index in indices)
         {
-            stateManager.ChangeMetaState(state, index, newValue, ApplySettings.Manual);
+            stateManager.ChangeMetaState(state, index, newValue, MetaSettings(key, flags));
             ApiHelpers.Lock(state, key, flags);
         }
 
@@ -176,7 +177,7 @@ public class ItemsApi(ApiHelpers helpers, ItemManager itemManager, StateManager 
             // update all MetaStates for this ActorState
             foreach (var index in types.ToIndices())
             {
-                stateManager.ChangeMetaState(state, index, newValue, ApplySettings.Manual);
+                stateManager.ChangeMetaState(state, index, newValue, MetaSettings(key, flags));
                 ApiHelpers.Lock(state, key, flags);
             }
         }
@@ -192,6 +193,13 @@ public class ItemsApi(ApiHelpers helpers, ItemManager itemManager, StateManager 
 
         return ApiHelpers.Return(GlamourerApiEc.Success, args);
     }
+
+    /// <summary>
+    /// IPC meta state changes use an IPC source, so they are not mistaken for user edits. Always IpcManual (upstream used Manual):
+    /// a fixed source would block the player's own /visor, hat and weapon toggles. Locking still follows the caller's key and flags.
+    /// </summary>
+    private static ApplySettings MetaSettings(uint key, ApplyFlag flags)
+        => new(Source: StateSource.IpcManual, Key: key);
 
     private bool ResolveItem(ApiEquipSlot apiSlot, ulong itemId, out EquipItem item)
     {

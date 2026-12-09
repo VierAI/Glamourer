@@ -1,4 +1,5 @@
-﻿using Dalamud.Plugin.Services;
+﻿// Modified by VierAI (2026): sticky outfit diagnostics hooks. See MODIFICATIONS.md.
+using Dalamud.Plugin.Services;
 using Glamourer.Designs;
 using Glamourer.Events;
 using Glamourer.GameData;
@@ -94,6 +95,8 @@ public class InternalStateEditor(
 
         state.ModelData.Customize[idx] = value;
         state.Sources[idx]             = source;
+        if (idx is CustomizeIndex.BustSize)
+            StickyDiag.Bust(state, old, value, source);
         return true;
     }
 
@@ -110,6 +113,7 @@ public class InternalStateEditor(
         if (changed == 0)
             return false;
 
+        var oldBust = old[CustomizeIndex.BustSize];
         state.ModelData.Customize =  customize;
         applied                   |= changed;
         foreach (var type in CustomizeIndex.Values)
@@ -118,6 +122,8 @@ public class InternalStateEditor(
                 state.Sources[type] = source(type);
         }
 
+        if (applied.HasFlag(CustomizeFlag.BustSize) || oldBust.Value != customize[CustomizeIndex.BustSize].Value)
+            StickyDiag.Bust(state, oldBust, customize[CustomizeIndex.BustSize], source(CustomizeIndex.BustSize), "ChangeHumanCustomize");
         return true;
     }
 
@@ -195,6 +201,7 @@ public class InternalStateEditor(
             });
         }
 
+        StickyDiag.ManualStainCleared(state, slot, oldStains, stains, source);
         state.ModelData.SetItem(slot, item);
         state.ModelData.SetStain(slot, stains);
         state.Sources[slot, false] = source;
@@ -209,6 +216,7 @@ public class InternalStateEditor(
         if (!state.CanUnlock(key))
             return false;
 
+        StickyDiag.ManualStainCleared(state, slot, oldStains, stains, source);
         state.ModelData.SetStain(slot, stains);
         state.Sources[slot, true] = source;
         return true;

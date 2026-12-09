@@ -1,3 +1,4 @@
+// Modified by VierAI (2026): sticky outfit file. See MODIFICATIONS.md.
 using Dalamud.Plugin;
 using Glamourer.Designs;
 using Luna;
@@ -8,6 +9,7 @@ public sealed class FilenameService(IDalamudPluginInterface pi) : BaseFilePathPr
 {
     public readonly string DesignDirectory           = Path.Combine(pi.ConfigDirectory.FullName, "designs");
     public readonly string AutomationFile            = Path.Combine(pi.ConfigDirectory.FullName, "automation.json");
+    public readonly string StickyOutfitFile          = Path.Combine(pi.ConfigDirectory.FullName, "sticky_outfits.json");
     public readonly string IgnoredModsFile           = Path.Combine(pi.ConfigDirectory.FullName, "ignored_mods.json");
     public readonly string UnlockFileCustomize       = Path.Combine(pi.ConfigDirectory.FullName, "unlocks_customize.json");
     public readonly string UnlockFileItems           = Path.Combine(pi.ConfigDirectory.FullName, "unlocks_items.json");
@@ -46,6 +48,7 @@ public sealed class FilenameService(IDalamudPluginInterface pi) : BaseFilePathPr
         {
             new DefaultBackupFile(ConfigurationFile),
             new DefaultBackupFile(AutomationFile),
+            new DefaultBackupFile(StickyOutfitFile),
             new DefaultBackupFile(PredefinedTagFile),
             new DefaultBackupFile(IgnoredModsFile),
             new DefaultBackupFile(UnlockFileCustomize),
