@@ -9,7 +9,7 @@ Requires https://github.com/xivdev/Penumbra to be installed and active.
 
 Uninstall the official Glamourer first; your designs and settings stay in the same config folder. Then copy
 
-`https://raw.githubusercontent.com/VierAI/Glamourer/vierai/repo.json`
+`https://raw.githubusercontent.com/VierAI/DalamudPlugins/main/vierai.json`
 
 to your custom plugin repositories in Dalamud (Settings > Experimental) and install "Glamourer (VierAI-fied)".
 
