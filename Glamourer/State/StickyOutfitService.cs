@@ -99,6 +99,19 @@ public sealed class StickyOutfitService : IDisposable, IRequiredService, ISavabl
     /// <summary> Set by a user design apply, revert or advanced dye edit; only then may the stored advanced dyes be dropped. </summary>
     private volatile bool _userMaterialEdit;
 
+    // Set when the user explicitly applied a design or reverted from the UI; forces a capture even inside the load window,
+    // with no carry-over from the previous stored entry, so the stored outfit becomes exactly what the user now has.
+    private volatile bool _overwriteFromDesign;
+
+    // After a user design apply or revert, MaterialManager may remove stale Manual advanced dyes of changed items on a later
+    // prepare call, using the Game source. Within this window those removals trigger a new capture, so the removed dyes do not
+    // stay in the stored entry and come back on the next zone or relog.
+    private const long MaterialSettleMs = 5000;
+    private long       _materialSettleUntil;
+
+    // Sticky file writes are delayed by this much after the last change.
+    private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(1);
+
     // The sticky file is only written when something changed (_savePending), and never after the existing file could not be read
     // (_saveBlocked): an unreadable or newer-version file must not be replaced by an empty or partial one.
     private volatile bool _savePending;
@@ -184,7 +197,9 @@ public sealed class StickyOutfitService : IDisposable, IRequiredService, ISavabl
             _reappliedKeys.Clear();
         _watchUntil       = 0;
         _pendingVerify    = null;
-        _userMaterialEdit = false;
+        _userMaterialEdit    = false;
+        _overwriteFromDesign = false;
+        _materialSettleUntil = 0;
     }
 
     /// <summary> Request a delayed save of the sticky file, unless the stored file could not be read on load. </summary>
@@ -194,7 +209,7 @@ public sealed class StickyOutfitService : IDisposable, IRequiredService, ISavabl
             return;
 
         _savePending = true;
-        _saveService.DelaySave(this, TimeSpan.FromSeconds(30));
+        _saveService.DelaySave(this, SaveDelay);
     }
 
     private bool IsReapplied(string key)
@@ -426,6 +441,18 @@ public sealed class StickyOutfitService : IDisposable, IRequiredService, ISavabl
             ? batch
             : arguments.Source;
 
+        // After a user design apply or revert, MaterialManager removes stale Manual advanced dyes of changed items with the Game
+        // source. Capture again so those removed dyes leave the stored entry instead of coming back on the next zone or relog.
+        if (arguments.Type is StateChangeType.MaterialValue && arguments.Source is StateSource.Game
+         && _materialSettleUntil is not 0 && Environment.TickCount64 < _materialSettleUntil
+         && arguments.State.Identifier.Type is IdentifierType.Player
+         && arguments.State.Identifier.Equals(_objects.PlayerData.Identifier))
+        {
+            _userMaterialEdit = true;
+            _dirty            = true;
+            return;
+        }
+
         // Only user edits should update the snapshot. IPC writers (other plugins) use Ipc sources and are never captured. Game updates after a zone,
         // world travel or house entry would otherwise recapture defaults (BustSize 100, undyed stains) over the sticky outfit.
         // A user edit always wins, also inside the load window: sticky's own reapply runs with _applying set and never gets here.
@@ -438,6 +465,13 @@ public sealed class StickyOutfitService : IDisposable, IRequiredService, ISavabl
         // A user design apply, revert or advanced dye edit may drop the stored advanced dyes.
         if (arguments.Type is StateChangeType.Design or StateChangeType.MaterialValue or StateChangeType.Reset)
             _userMaterialEdit = true;
+
+        // A user design apply or revert replaces the stored outfit completely (see _overwriteFromDesign).
+        if (arguments.Type is StateChangeType.Design or StateChangeType.Reset)
+        {
+            _overwriteFromDesign = true;
+            _materialSettleUntil = Environment.TickCount64 + MaterialSettleMs;
+        }
 
         MarkReapplied(ToKey(arguments.State.Identifier));
         _lastUserEdit = Environment.TickCount64;
@@ -469,6 +503,15 @@ public sealed class StickyOutfitService : IDisposable, IRequiredService, ISavabl
         // apply. Some of them (equipment or customize only resets, revert to automation) fire no user-sourced StateChanged event,
         // so the stored advanced dyes may be dropped from here, too; otherwise old advanced dyes would come back on the next load.
         _userMaterialEdit = true;
+
+        // User reverts and design applies replace the stored outfit completely, including the ones that fire no user-sourced
+        // StateChanged event (equipment or customize only resets, revert to automation).
+        if (arguments.Type is StateFinalizationType.DesignApplied or StateFinalizationType.Revert or StateFinalizationType.RevertAdvanced
+            or StateFinalizationType.RevertCustomize or StateFinalizationType.RevertEquipment or StateFinalizationType.RevertAutomation)
+        {
+            _overwriteFromDesign = true;
+            _materialSettleUntil = Environment.TickCount64 + MaterialSettleMs;
+        }
 
         var (identifier, _) = _objects.PlayerData;
         if (identifier.IsValid)
@@ -513,7 +556,7 @@ public sealed class StickyOutfitService : IDisposable, IRequiredService, ISavabl
         RefreshDiagnostics();
         StickyDiag.Tick();
         PollPostCreate();
-        if (!_dirty || InLoadWindow || !Active)
+        if (!_dirty || (InLoadWindow && !_overwriteFromDesign) || !Active)
             return;
 
         Capture();
@@ -728,13 +771,20 @@ public sealed class StickyOutfitService : IDisposable, IRequiredService, ISavabl
 
         // Until this character's entry was reapplied (or the user edited something) in this session, a state without manual sources
         // (first create after login, plugin reload, a locked state) must not delete or strip the stored entry. After that, it is a real revert.
-        if (previous is not null && !IsReapplied(key) && !HasUserManual(state))
+        var overwrite = _overwriteFromDesign;
+        _overwriteFromDesign = false;
+
+        // A user design apply or revert is an edit, so it is never skipped here.
+        if (!overwrite && previous is not null && !IsReapplied(key) && !HasUserManual(state))
         {
             StickyDiag.Info($"skipped pre-reapply capture (entry not yet reapplied this session, no manual sources)");
             return;
         }
 
-        var design = CreateManualDesign(state, previous?.Design, previous?.FixedCustomize ?? 0, out var any);
+        bool any;
+        var design = overwrite
+            ? CreateManualDesign(state, null, 0, out any)
+            : CreateManualDesign(state, previous?.Design, previous?.FixedCustomize ?? 0, out any);
         _userMaterialEdit = false;
         if (!any)
         {

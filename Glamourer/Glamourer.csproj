@@ -3,8 +3,8 @@
   <PropertyGroup>
     <RootNamespace>Glamourer</RootNamespace>
     <AssemblyName>Glamourer</AssemblyName>
-    <FileVersion>1.7.1.316</FileVersion>
-    <AssemblyVersion>1.7.1.316</AssemblyVersion>
+    <FileVersion>1.7.1.317</FileVersion>
+    <AssemblyVersion>1.7.1.317</AssemblyVersion>
     <!-- Public repository URL for the assembly metadata, instead of the local git remote. -->
     <RepositoryUrl>https://github.com/VierAI/Glamourer</RepositoryUrl>
     <Product>Glamourer</Product>

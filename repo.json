@@ -17,8 +17,8 @@
       "Character"
     ],
     "InternalName": "Glamourer",
-    "AssemblyVersion": "1.7.1.316",
-    "TestingAssemblyVersion": "1.7.1.316",
+    "AssemblyVersion": "1.7.1.317",
+    "TestingAssemblyVersion": "1.7.1.317",
     "RepoUrl": "https://github.com/VierAI/Glamourer",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
@@ -26,10 +26,10 @@
     "IsHide": "False",
     "IsTestingExclusive": "False",
     "DownloadCount": 0,
-    "LastUpdate": 1796801880,
-    "DownloadLinkInstall": "https://github.com/VierAI/Glamourer/releases/download/v1.7.1.316-vierai/Glamourer-VierAI-fied-1.7.1.316.zip",
-    "DownloadLinkUpdate": "https://github.com/VierAI/Glamourer/releases/download/v1.7.1.316-vierai/Glamourer-VierAI-fied-1.7.1.316.zip",
-    "DownloadLinkTesting": "https://github.com/VierAI/Glamourer/releases/download/v1.7.1.316-vierai/Glamourer-VierAI-fied-1.7.1.316.zip",
+    "LastUpdate": 1798103185,
+    "DownloadLinkInstall": "https://github.com/VierAI/Glamourer/releases/download/v1.7.1.317-vierai/Glamourer-VierAI-fied-1.7.1.317.zip",
+    "DownloadLinkUpdate": "https://github.com/VierAI/Glamourer/releases/download/v1.7.1.317-vierai/Glamourer-VierAI-fied-1.7.1.317.zip",
+    "DownloadLinkTesting": "https://github.com/VierAI/Glamourer/releases/download/v1.7.1.317-vierai/Glamourer-VierAI-fied-1.7.1.317.zip",
     "IconUrl": "https://raw.githubusercontent.com/VierAI/Glamourer/vierai/vierai/icon.png"
   }
 ]

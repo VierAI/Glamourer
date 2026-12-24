@@ -2,7 +2,7 @@
 
 This repository is a modified version of Glamourer (https://github.com/Ottermandias/Glamourer) by Ottermandias, distributed under the Apache License 2.0 (LICENSE).
 
-It was modified by VierAI between 2026-12-01 and 2026-12-09. The changes are AI generated code and are not supported by the original author. This notice is provided for section 4(b) of the Apache License 2.0.
+It was modified by VierAI between 2026-12-01 and 2026-12-24. The changes are AI generated code and are not supported by the original author. This notice is provided for section 4(b) of the Apache License 2.0.
 
 Files changed relative to upstream commit 82cb3b9 (official Glamourer 1.7.1.3); the submodules (Glamourer.Api, Luna, Penumbra.Api, Penumbra.GameData, Penumbra.String) are unmodified. Each changed or added source file also carries a one-line "Modified by VierAI (2026)" or "Added by VierAI (2026)" header; JSON files cannot hold comments and are covered by this list only:
 
@@ -30,7 +30,7 @@ Files changed relative to upstream commit 82cb3b9 (official Glamourer 1.7.1.3); 
 - Glamourer/State/StateListener.cs (changed; sticky outfit integration in the game update hooks)
 - Glamourer/State/StateManager.cs (changed; non-redraw writes, batch source, user advanced dye reset, diagnostics)
 - Glamourer/State/StickyDiag.cs (added; optional sticky outfit diagnostics)
-- Glamourer/State/StickyOutfitService.cs (added; the sticky outfit)
+- Glamourer/State/StickyOutfitService.cs (added; the sticky outfit; a design apply or revert by the user replaces the stored outfit completely and is captured even inside the load window, advanced dyes removed by the game shortly afterwards are dropped from it, and the sticky file is saved 1 second after a change)
 - MODIFICATIONS.md (added; this notice)
 - README.md (changed; fork description and install link)
 - repo.json (changed; fork plugin repository entry)
